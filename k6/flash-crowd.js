@@ -2,13 +2,16 @@ import http from 'k6/http';
 import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || 'http://springboot:8080';
+const HEALTH_URL = __ENV.HEALTH_URL || `${BASE_URL}/actuator/health`;
+const VIEW_BASE_URL = __ENV.VIEW_BASE_URL || BASE_URL;
 const EVENT_ID = __ENV.EVENT_ID || '1';
 
-// 장기 성능 목표다. 단일 부하 발생기에서 즉시 실행하는 값이 아니다.
-const GOAL_TPS = 10_000_000;
+// 장기 목표는 TPS가 아니라 동시 사용자 수다. 이 스크립트는 그에 필요한 목표 TPS를 별도로 검증한다.
+const GOAL_CONCURRENT_USERS = 10_000_000;
 const RUN_TPS = Number(__ENV.RUN_TPS || 100);
 const START_TPS = Number(__ENV.START_TPS || Math.max(1, Math.floor(RUN_TPS / 10)));
 const HOT_EVENT_RATIO = Number(__ENV.HOT_EVENT_RATIO || 0.9);
+const VIEW_RECORD_RATIO = Number(__ENV.VIEW_RECORD_RATIO || 0);
 const PRE_ALLOCATED_VUS = Number(__ENV.PRE_ALLOCATED_VUS || Math.max(20, Math.ceil(RUN_TPS / 2)));
 const MAX_VUS = Number(__ENV.MAX_VUS || Math.max(100, RUN_TPS * 2));
 const RAMP_DURATION = __ENV.RAMP_DURATION || '30s';
@@ -21,6 +24,10 @@ if (!Number.isFinite(RUN_TPS) || RUN_TPS <= 0) {
 
 if (HOT_EVENT_RATIO < 0 || HOT_EVENT_RATIO > 1) {
     throw new Error(`HOT_EVENT_RATIO must be between 0 and 1: ${HOT_EVENT_RATIO}`);
+}
+
+if (VIEW_RECORD_RATIO < 0 || VIEW_RECORD_RATIO > 1) {
+    throw new Error(`VIEW_RECORD_RATIO must be between 0 and 1: ${VIEW_RECORD_RATIO}`);
 }
 
 if (RUN_TPS > 100_000 && __ENV.ALLOW_EXTREME_LOAD !== 'true') {
@@ -47,7 +54,7 @@ export const options = {
             ],
             tags: {
                 test_scenario: 'concert_open_flash_crowd',
-                goal_tps: String(GOAL_TPS),
+                goal_concurrent_users: String(GOAL_CONCURRENT_USERS),
             },
         },
     },
@@ -57,12 +64,13 @@ export const options = {
         http_req_duration: ['p(95)<500', 'p(99)<1000'],
         'http_req_duration{endpoint:main}': ['p(95)<500'],
         'http_req_duration{endpoint:hot_event}': ['p(95)<500'],
+        'http_req_duration{endpoint:view_record}': ['p(95)<500'],
         dropped_iterations: ['count==0'],
     },
 };
 
 export function setup() {
-    const health = http.get(`${BASE_URL}/actuator/health`, { responseType: 'text' });
+    const health = http.get(HEALTH_URL, { responseType: 'text' });
     const event = http.get(`${BASE_URL}/event/${EVENT_ID}`);
 
     if (health.status !== 200 || health.json('status') !== 'UP') {
@@ -88,5 +96,20 @@ export default function () {
         'status is 200': (res) => res.status === 200,
         'response is JSON': (res) =>
             (res.headers['Content-Type'] || '').includes('application/json'),
+        'response is edge cacheable': (res) =>
+            (res.headers['Cache-Control'] || '').includes('public'),
     });
+
+    if (hotEventRequest && Math.random() < VIEW_RECORD_RATIO) {
+        const viewResponse = http.post(`${VIEW_BASE_URL}/event/${EVENT_ID}/views`, null, {
+            tags: { endpoint: 'view_record' },
+            timeout: '10s',
+        });
+
+        check(viewResponse, {
+            'view record is accepted': (res) => res.status === 202,
+            'view record is not cacheable': (res) =>
+                (res.headers['Cache-Control'] || '').includes('no-store'),
+        });
+    }
 }

@@ -1,6 +1,8 @@
 package com.noljo.nolzo.event.controller;
 
 import com.noljo.nolzo.auth.security.CustomUserDetails;
+import com.noljo.nolzo.event.application.port.in.EventViewCountUseCase;
+import com.noljo.nolzo.event.cache.EventEdgeCachePolicy;
 import com.noljo.nolzo.event.dto.EventRequest;
 import com.noljo.nolzo.event.dto.EventRecommendRequest;
 import com.noljo.nolzo.event.dto.EventRecommendResponse;
@@ -14,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Slice;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -25,11 +28,15 @@ import java.util.List;
 @RequestMapping("/event")
 public class EventController {
     private final EventUseCase eventUseCase;
+    private final EventViewCountUseCase eventViewCountUseCase;
     private final EventJsonResponseService eventJsonResponseService;
+    private final EventEdgeCachePolicy eventEdgeCachePolicy;
 
     @GetMapping(params = "!category", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> getAllEvents() {
         return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, eventEdgeCachePolicy.cacheControl())
+                .header(HttpHeaders.VARY, HttpHeaders.ACCEPT_ENCODING)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(eventJsonResponseService.findAll());
     }
@@ -53,8 +60,18 @@ public class EventController {
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> getEventDetail(@PathVariable Long id) {
         return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, eventEdgeCachePolicy.cacheControl())
+                .header(HttpHeaders.VARY, HttpHeaders.ACCEPT_ENCODING)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(eventJsonResponseService.findById(id));
+    }
+
+    @PostMapping("/{id}/views")
+    public ResponseEntity<Void> recordEventView(@PathVariable Long id) {
+        eventViewCountUseCase.record(id);
+        return ResponseEntity.accepted()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .build();
     }
 
     @GetMapping("/search")

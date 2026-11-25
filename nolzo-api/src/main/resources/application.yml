@@ -59,6 +59,14 @@ spring:
     init:
       mode: ${SQL_INIT_MODE:always}
 
+app:
+  event:
+    edge-cache:
+      browser-max-age-seconds: ${EVENT_EDGE_BROWSER_MAX_AGE_SECONDS:1}
+      shared-max-age-seconds: ${EVENT_EDGE_SHARED_MAX_AGE_SECONDS:30}
+      stale-while-revalidate-seconds: ${EVENT_EDGE_STALE_WHILE_REVALIDATE_SECONDS:30}
+      stale-if-error-seconds: ${EVENT_EDGE_STALE_IF_ERROR_SECONDS:300}
+
 # JWT 설정
 jwt:
   secret: ${JWT_SECRET}

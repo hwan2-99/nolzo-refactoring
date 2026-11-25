@@ -39,7 +39,6 @@ public class EventService implements EventUseCase {
     private final SeatUseCase seatUseCase;
     private final EventImageUploadPort eventImageUploadPort;
     private final EventRecommendService eventRecommendService;
-    private final EventViewCountBuffer eventViewCountBuffer;
     private final EventCachedQueryService eventCachedQueryService;
     private final EventLocalCachePort eventLocalCachePort;
     private final EntityManager em;
@@ -97,14 +96,7 @@ public class EventService implements EventUseCase {
     }
 
     public EventResponse findById(Long eventId) {
-        EventResponse event = eventCachedQueryService.findById(eventId);
-        recordView(eventId);
-        return event;
-    }
-
-    @Override
-    public void recordView(Long eventId) {
-        eventViewCountBuffer.increment(eventId);
+        return eventCachedQueryService.findById(eventId);
     }
 
     @Transactional

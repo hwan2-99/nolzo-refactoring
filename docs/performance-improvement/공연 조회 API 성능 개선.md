@@ -250,8 +250,79 @@ DB 원자적 증가
 - k6는 동시 사용자 수가 아니라 초당 요청 도착률을 기준으로 실행했고, 9,000 목표 TPS에서 무유실 조건을 통과했다.
 ## 9. 다음 개선 계획
 
-1. k6 부하 생성기를 별도 인스턴스로 분리하여 서버의 실제 처리 한계를 재측정한다.
-2. 30분 이상의 soak test로 GC, 메모리, 커넥션, 캐시 eviction 안정성을 확인한다.
-3. JFR 또는 async-profiler로 9,000~10,000 TPS 구간의 CPU hot path를 확인한다.
-4. 공연 목록 응답을 요약 DTO로 축소하고 압축·CDN 캐시 적용 가능성을 검토한다.
-5. 100만 동시 접속 상황에는 CDN, 대기열, 수평 확장, 읽기 복제본을 포함한 분산 구조를 설계한다.
+1. 공연 목록과 상세 조회를 CloudFront 공유 캐시에서 처리해 원본 서버 요청량을 줄인다.
+2. 상세 조회와 조회수 기록을 분리하고 조회수 기록 API가 즉시 `202 Accepted`를 반환하도록 구성한다.
+3. CloudFront 도메인을 대상으로 캐시 적중률, 원본 요청량과 응답 시간을 다시 측정한다.
+4. 30분 이상의 soak test로 GC, 메모리, 커넥션, 캐시 eviction 안정성을 확인한다.
+5. JFR 또는 async-profiler로 원본 서버에 남은 CPU hot path를 확인한다.
+6. 1,000만 동시 사용자의 조회수 기록을 단일 EC2로 직접 받지 않도록 외부 비동기 수집 계층을 검토한다.
+
+## 10. CloudFront 조회 캐시와 조회수 API 분리
+
+### 적용 이유
+
+L1 캐시 적중률이 약 98.4%까지 올라간 상태에서도 10,000 목표 TPS에서 시스템 CPU가 98.78%에 도달하고 691건의 요청이 유실되었다. Caffeine이 적중하더라도 요청은 EC2 네트워크, Tomcat, Spring 필터와 컨트롤러를 통과해야 하므로 단일 인스턴스 자체의 요청 처리 비용은 남는다.
+
+최종 목표인 1,000만 동시 사용자를 서버 증설 없이 수용하려면 내부 캐시만 최적화하는 것이 아니라 공개 조회 요청 대부분이 EC2에 도착하지 않도록 해야 한다. 공연 목록과 상세 정보는 사용자별로 달라지지 않는 공개 읽기 데이터이므로 CloudFront 공유 캐시에 적합하다고 판단했다.
+
+### 변경된 API 책임
+
+- `GET /event`: 공연 목록만 반환하며 조회 응답에 CloudFront용 캐시 정책을 포함한다.
+- `GET /event/{id}`: 공연 상세 정보만 반환하며 더 이상 조회수를 증가시키지 않는다.
+- `POST /event/{id}/views`: 조회수 기록을 별도로 수락하고 `202 Accepted`를 반환한다.
+
+조회수 API는 요청을 받은 뒤 DB나 Redis에 즉시 접근하지 않고 로컬 `LongAdder` 버퍼에 증가분을 합산한다. 기존 스케줄러가 500ms마다 Redis로 옮기고, Redis에 모인 값은 10초 주기로 DB에 반영한다.
+
+```text
+공연 정보 조회
+사용자 → CloudFront → 캐시 적중 시 즉시 응답
+                    └→ 캐시 미스만 EC2 → Caffeine → Redis → DB
+
+조회수 기록
+클라이언트 → POST /event/{id}/views → 202 Accepted
+                                      └→ LongAdder → Redis → DB
+
+예매 요청
+사용자 → 기존 대기열 검증 → 입장 허용 사용자만 예매 처리
+```
+
+### 응답 캐시 정책
+
+공연 목록과 상세 조회는 다음 `Cache-Control` 헤더를 반환한다.
+
+```http
+Cache-Control: public, max-age=1, s-maxage=30, stale-while-revalidate=30, stale-if-error=300
+Vary: Accept-Encoding
+```
+
+- 브라우저 캐시는 1초만 유지하여 사용자 단말에 오래된 응답이 장시간 남지 않게 한다.
+- CloudFront 같은 공유 캐시는 30초 동안 응답을 재사용한다.
+- 만료 후 30초 동안은 기존 응답을 제공하면서 백그라운드에서 원본 응답을 갱신할 수 있다.
+- 원본 서버에 장애가 발생하면 최대 300초 동안 기존 응답을 사용해 조회 기능을 유지할 수 있다.
+- 모든 값은 환경 변수로 조정할 수 있다.
+
+### CloudFront 동작 설정 기준
+
+- 기존 무료 CloudFront 배포 `d215zjx2q2e24a.cloudfront.net`(배포 ID `ES31PHJFEY79`)에 Nolzo 전용 EC2 원본 `nolzo-backend-api`를 추가했다.
+- Nolzo 원본은 `ec2-3-37-30-239.ap-northeast-2.compute.amazonaws.com:8080`을 HTTP로 호출하며, 기존 StudyFactory 원본과 S3 기본 동작은 변경하지 않았다.
+- EC2 보안 그룹의 8080 포트에 AWS 관리형 CloudFront 원본 전용 prefix list `pl-22a6434b`만 추가해, 전체 인터넷에 포트를 공개하지 않고 CloudFront의 접근을 허용했다.
+- `/event`와 `/event/*`의 `GET`, `HEAD` 요청만 캐시한다.
+- 카테고리, 페이지 등 쿼리별 응답이 섞이지 않도록 쿼리 문자열을 캐시 키와 원본 요청에 포함한다.
+- 공개 조회 응답은 사용자별로 달라지지 않으므로 `Authorization`과 Cookie를 캐시 키에 포함하지 않는다.
+- `POST /event/{id}/views`를 비롯한 쓰기 요청은 캐시하지 않고 원본으로 전달한다.
+- `/event/search`, `/event/rankings`, `/event/popular`처럼 별도 정책이 필요한 경로는 상세 경로보다 우선순위가 높은 동작으로 분리한다.
+- 압축을 활성화하여 JSON 전송량을 줄인다.
+
+설정 후 `GET /event`와 `GET /event/1`을 CloudFront 도메인으로 호출해 모두 HTTP 200으로 Nolzo 원본에 라우팅되는 것을 확인했다. 현재 배포된 기존 코드는 `Cache-Control: no-cache, no-store`를 반환하므로 `X-Cache: Miss from cloudfront`가 정상이며, 본 변경 배포 후 캐시 적중을 다시 확인해야 한다.
+
+### 기존 대기열과의 관계
+
+현재 대기열은 예매 서비스에서 `validateQueue`를 호출해 입장이 허용된 사용자만 예매 로직으로 진입시키는 구조다. 공연 목록과 상세 조회는 예매 이전의 공개 데이터이므로 CloudFront에서 처리하고, 실제 예매 요청은 기존 대기열을 그대로 거치게 한다. 따라서 CloudFront는 읽기 트래픽을 줄이고 대기열은 쓰기·좌석 경합 트래픽을 제한하는 서로 다른 역할을 담당한다.
+
+### 남아 있는 한계
+
+- CloudFront 동작은 생성했지만 응답에 새 `Cache-Control` 헤더를 넣는 애플리케이션 코드가 배포되기 전에는 엣지 캐시가 활성화되지 않는다. 배포 후 CloudFront 도메인으로 `X-Cache` 적중 여부를 재검증해야 한다.
+- CloudFront는 조회수 `POST` 요청을 캐시하지 않는다. 모든 사용자가 조회수 API를 직접 호출하면 단일 EC2로 다시 대규모 트래픽이 유입되므로 1,000만 사용자 단계에서는 API Gateway와 SQS 같은 외부 비동기 수집 계층이나 클라이언트 샘플링 정책이 필요하다.
+- `s-maxage=30`과 `stale-while-revalidate=30`을 사용하므로 공연 수정 직후 최대 약 60초 동안 이전 응답이 제공될 수 있다. 즉시 반영이 필요하면 배포 환경에 CloudFront 무효화 기능을 추가해야 한다.
+- CloudFront를 우회해 EC2의 공개 주소로 직접 접근하면 원본 보호 효과가 없다. 운영 적용 시 보안 그룹 또는 원본 검증 헤더를 이용해 CloudFront를 거친 요청만 허용해야 한다.
+- 기존 9,000 TPS 결과는 CloudFront 적용 전 원본 서버 측정값이다. CloudFront 도메인을 대상으로 캐시 적중률과 원본 요청 감소량을 다시 측정해야 한다.

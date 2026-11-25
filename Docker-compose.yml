@@ -90,6 +90,9 @@ services:
       - RUN_TPS=${RUN_TPS:-100}
       - START_TPS=${START_TPS:-10}
       - HOT_EVENT_RATIO=${HOT_EVENT_RATIO:-0.9}
+      - VIEW_RECORD_RATIO=${VIEW_RECORD_RATIO:-0}
+      - VIEW_BASE_URL=${VIEW_BASE_URL:-http://springboot:8080}
+      - HEALTH_URL=${HEALTH_URL:-http://springboot:8080/actuator/health}
       - RAMP_DURATION=${RAMP_DURATION:-30s}
       - HOLD_DURATION=${HOLD_DURATION:-60s}
       - COOLDOWN_DURATION=${COOLDOWN_DURATION:-10s}

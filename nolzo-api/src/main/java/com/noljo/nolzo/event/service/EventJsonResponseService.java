@@ -20,10 +20,6 @@ public class EventJsonResponseService {
 
     public String findById(Long eventId) {
         return eventLocalCachePort.findById(eventId)
-                .map(json -> {
-                    eventUseCase.recordView(eventId);
-                    return json;
-                })
                 .orElseGet(() -> findByIdFromRedisOrDatabase(eventId));
     }
 
@@ -37,7 +33,6 @@ public class EventJsonResponseService {
         if (cachedJson.isPresent()) {
             String json = cachedJson.get();
             eventLocalCachePort.put(eventId, json);
-            eventUseCase.recordView(eventId);
             return json;
         }
 

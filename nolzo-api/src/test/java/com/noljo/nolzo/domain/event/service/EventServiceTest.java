@@ -9,6 +9,7 @@ import com.noljo.nolzo.event.entity.Event;
 import com.noljo.nolzo.event.entity.EventCategory;
 import com.noljo.nolzo.event.application.port.out.EventPersistencePort;
 import com.noljo.nolzo.event.application.port.out.EventViewCountPort;
+import com.noljo.nolzo.event.application.port.in.EventViewCountUseCase;
 import com.noljo.nolzo.event.service.EventService;
 import com.noljo.nolzo.event.service.EventJsonResponseService;
 import com.noljo.nolzo.event.service.EventViewCountBatchService;
@@ -47,6 +48,9 @@ class EventServiceTest {
 
     @Autowired
     EventViewCountBufferScheduler eventViewCountBufferScheduler;
+
+    @Autowired
+    EventViewCountUseCase eventViewCountUseCase;
 
     MultipartFile image = FileFixture.dummyImage();
 
@@ -177,7 +181,7 @@ class EventServiceTest {
 
         event = eventPersistencePort.save(event);
 
-        eventService.findById(event.getId());
+        eventViewCountUseCase.record(event.getId());
         eventViewCountBufferScheduler.flush();
         Event beforeSync = eventPersistencePort.findById(event.getId()).orElseThrow();
         Assertions.assertThat(beforeSync.getViewCount()).isZero();

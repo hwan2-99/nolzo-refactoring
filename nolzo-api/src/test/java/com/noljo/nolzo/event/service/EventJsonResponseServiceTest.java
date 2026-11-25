@@ -27,14 +27,13 @@ class EventJsonResponseServiceTest {
     );
 
     @Test
-    void L1_JSON_캐시가_있으면_Redis_조회_없이_반환하고_조회수만_기록한다() {
+    void L1_JSON_캐시가_있으면_Redis_조회_없이_반환한다() {
         String cachedJson = "{\"id\":1,\"title\":\"공연\"}";
         given(eventLocalCachePort.findById(1L)).willReturn(Optional.of(cachedJson));
 
         String result = service.findById(1L);
 
         assertThat(result).isEqualTo(cachedJson);
-        verify(eventUseCase).recordView(1L);
         verify(eventUseCase, never()).findById(1L);
         verify(eventCachePort, never()).findByIdJson(1L);
     }
@@ -49,7 +48,6 @@ class EventJsonResponseServiceTest {
 
         assertThat(result).contains("\"id\":1", "\"title\":\"공연\"");
         verify(eventUseCase).findById(1L);
-        verify(eventUseCase, never()).recordView(1L);
     }
 
     @Test
@@ -62,7 +60,6 @@ class EventJsonResponseServiceTest {
 
         assertThat(result).isEqualTo(cachedJson);
         verify(eventLocalCachePort).put(1L, cachedJson);
-        verify(eventUseCase).recordView(1L);
         verify(eventUseCase, never()).findById(1L);
     }
 }
