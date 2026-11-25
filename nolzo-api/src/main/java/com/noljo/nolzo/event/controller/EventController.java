@@ -8,6 +8,7 @@ import com.noljo.nolzo.event.dto.EventResponse;
 import com.noljo.nolzo.event.dto.EventUpdateRequest;
 import com.noljo.nolzo.event.entity.EventCategory;
 import com.noljo.nolzo.event.application.port.in.EventUseCase;
+import com.noljo.nolzo.event.service.EventJsonResponseService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,10 +25,13 @@ import java.util.List;
 @RequestMapping("/event")
 public class EventController {
     private final EventUseCase eventUseCase;
+    private final EventJsonResponseService eventJsonResponseService;
 
-    @GetMapping(params = "!category")
-    public ResponseEntity<List<EventResponse>> getAllEvents() {
-        return ResponseEntity.ok(eventUseCase.findAll());
+    @GetMapping(params = "!category", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> getAllEvents() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(eventJsonResponseService.findAll());
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -46,10 +50,11 @@ public class EventController {
         return eventUseCase.getEventByCategory(category, condition, page, age);
     }
 
-    @GetMapping("/{id}")
-    public ResponseEntity<EventResponse> getEventDetail(@PathVariable Long id) {
-
-        return ResponseEntity.ok(eventUseCase.findById(id));
+    @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> getEventDetail(@PathVariable Long id) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(eventJsonResponseService.findById(id));
     }
 
     @GetMapping("/search")

@@ -5,11 +5,13 @@ import com.noljo.nolzo.event.entity.Event;
 import com.noljo.nolzo.event.entity.EventCategory;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.extern.jackson.Jacksonized;
 import java.time.LocalDate;
 import java.util.List;
 
 @Getter
 @Builder
+@Jacksonized
 public class EventResponse {
 
     private Long id;

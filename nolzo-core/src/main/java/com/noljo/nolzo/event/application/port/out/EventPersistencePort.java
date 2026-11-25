@@ -25,6 +25,8 @@ public interface EventPersistencePort {
 
     List<Event> findByTitleContaining(String search);
 
+    int incrementViewCount(Long eventId, Long delta);
+
     default Event getOrThrow(Long id) {
         return findById(id).orElseThrow(() -> new IllegalArgumentException("존재하지 않는 이벤트입니다. (ID: " + id + ")"));
     }

@@ -2,6 +2,7 @@ package com.noljo.nolzo.event.service;
 
 import com.noljo.nolzo.event.application.port.in.EventUseCase;
 import com.noljo.nolzo.event.application.port.out.EventImageUploadPort;
+import com.noljo.nolzo.event.application.port.out.EventLocalCachePort;
 import com.noljo.nolzo.event.dto.EventRequest;
 import com.noljo.nolzo.event.dto.EventRecommendRequest;
 import com.noljo.nolzo.event.dto.EventRecommendResponse;
@@ -14,13 +15,14 @@ import com.noljo.nolzo.schedule.entity.Schedule;
 import com.noljo.nolzo.seat.application.port.in.SeatUseCase;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
@@ -29,7 +31,6 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class EventService implements EventUseCase {
 
     private static final int SIZE = 12;
@@ -38,6 +39,9 @@ public class EventService implements EventUseCase {
     private final SeatUseCase seatUseCase;
     private final EventImageUploadPort eventImageUploadPort;
     private final EventRecommendService eventRecommendService;
+    private final EventViewCountBuffer eventViewCountBuffer;
+    private final EventCachedQueryService eventCachedQueryService;
+    private final EventLocalCachePort eventLocalCachePort;
     private final EntityManager em;
 
     @Transactional(readOnly = true)
@@ -46,11 +50,8 @@ public class EventService implements EventUseCase {
                 .orElseThrow(() -> new IllegalArgumentException("해당 이벤트가 존재하지 않습니다 id : " + id));
     }
 
-    @Transactional(readOnly = true)
     public List<EventResponse> findAll() {
-        return eventPersistencePort.findAll().stream()
-                .map(EventResponse::from)
-                .toList();
+        return eventCachedQueryService.findAll();
     }
 
     @Transactional(readOnly = true)
@@ -90,20 +91,27 @@ public class EventService implements EventUseCase {
 
         saved.getSchedules().forEach(schedule -> seatUseCase.createSeats(schedule.getId()));
 
+        afterCommit(this::evictAllCaches);
+
         return EventResponse.from(saved);
     }
 
-    @Transactional
     public EventResponse findById(Long eventId) {
-        Event event = getEvent(eventId);
-        event.addViewCount();
-        return EventResponse.from(event);
+        EventResponse event = eventCachedQueryService.findById(eventId);
+        recordView(eventId);
+        return event;
+    }
+
+    @Override
+    public void recordView(Long eventId) {
+        eventViewCountBuffer.increment(eventId);
     }
 
     @Transactional
     public void delete(Long id) {
         getEvent(id);
         eventPersistencePort.deleteById(id);
+        afterCommit(() -> evictCaches(id));
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +137,8 @@ public class EventService implements EventUseCase {
                 .filter(schedule -> !originalSchedules.contains(schedule.getId()))
                 .forEach(schedule -> seatUseCase.createSeats(schedule.getId()));
 
+        afterCommit(() -> evictCaches(id));
+
         return EventResponse.from(original);
     }
 
@@ -151,5 +161,29 @@ public class EventService implements EventUseCase {
     @Transactional(readOnly = true)
     public EventRecommendResponse recommendEvents(EventRecommendRequest request) {
         return eventRecommendService.recommend(request);
+    }
+
+    private void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private void evictCaches(Long eventId) {
+        eventCachedQueryService.evict(eventId);
+        eventLocalCachePort.evict(eventId);
+        eventLocalCachePort.evictAll();
+    }
+
+    private void evictAllCaches() {
+        eventCachedQueryService.evictAll();
+        eventLocalCachePort.evictAll();
     }
 }

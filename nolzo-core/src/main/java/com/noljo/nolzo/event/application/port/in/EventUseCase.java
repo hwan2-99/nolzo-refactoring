@@ -20,6 +20,8 @@ public interface EventUseCase {
 
     EventResponse findById(Long eventId);
 
+    void recordView(Long eventId);
+
     void delete(Long id);
 
     List<EventResponse> searchEventList(String search);
