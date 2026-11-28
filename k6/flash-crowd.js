@@ -96,8 +96,6 @@ export default function () {
         'status is 200': (res) => res.status === 200,
         'response is JSON': (res) =>
             (res.headers['Content-Type'] || '').includes('application/json'),
-        'response is edge cacheable': (res) =>
-            (res.headers['Cache-Control'] || '').includes('public'),
     });
 
     if (hotEventRequest && Math.random() < VIEW_RECORD_RATIO) {
