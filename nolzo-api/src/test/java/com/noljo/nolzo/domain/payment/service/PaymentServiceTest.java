@@ -12,12 +12,14 @@ import com.noljo.nolzo.payment.entity.PaymentMethod;
 import com.noljo.nolzo.payment.application.port.out.PaymentPersistencePort;
 import com.noljo.nolzo.payment.service.PaymentService;
 import com.noljo.nolzo.reservation.entity.Reservation;
+import com.noljo.nolzo.reservation.entity.ReservationStatus;
 import com.noljo.nolzo.reservation.application.port.out.ReservationPersistencePort;
 import com.noljo.nolzo.schedule.entity.Schedule;
 import com.noljo.nolzo.schedule.application.port.out.SchedulePersistencePort;
 import com.noljo.nolzo.seat.entity.Seat;
 import com.noljo.nolzo.seat.entity.SeatStatus;
 import com.noljo.nolzo.seat.application.port.out.SeatPersistencePort;
+import com.noljo.nolzo.seat.application.port.out.SeatHoldPort;
 import com.noljo.nolzo.support.annotation.ServiceTest;
 import com.noljo.nolzo.support.fixture.EventFixture;
 import com.noljo.nolzo.support.fixture.MemberFixture;
@@ -30,6 +32,8 @@ import com.noljo.nolzo.ticket.entity.Ticket;
 import com.noljo.nolzo.ticket.application.port.out.TicketPersistencePort;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Duration;
+import java.util.List;
 
 @ServiceTest
 public class PaymentServiceTest {
@@ -49,6 +53,8 @@ public class PaymentServiceTest {
     private PaymentPersistencePort paymentPersistencePort;
     @Autowired
     private PaymentService paymentService;
+    @Autowired
+    private SeatHoldPort seatHoldPort;
 
     @Test
     void 예약과_유저를_통해_결제를_할_수_있다() {
@@ -130,5 +136,36 @@ public class PaymentServiceTest {
         paymentService.create(member.getId(), request);
 
         assertThat(seatPersistencePort.findAll().get(0).getStatus()).isEqualTo(SeatStatus.RESERVED);
+    }
+
+    @Test
+    void 결제가_완료되면_Redis_좌석_선점을_해제한다() {
+        Member member = memberPersistencePort.save(MemberFixture.회원());
+        Event event = eventPersistencePort.save(EventFixture.캣츠());
+        Schedule schedule = schedulePersistencePort.save(ScheduleFixture.공연_스케쥴(event));
+        Seat seat = seatPersistencePort.save(SeatFixture.일반좌석(schedule));
+        String idempotencyKey = "payment-hold-test";
+        Reservation reservation = reservationPersistencePort.save(new Reservation(
+                ReservationStatus.PENDING,
+                seat.getPrice(),
+                "NOLZO-TEST",
+                member,
+                idempotencyKey
+        ));
+        ticketPersistencePort.save(TicketFixture.미사용티켓(reservation, seat));
+        String owner = member.getId() + ":" + idempotencyKey;
+        assertThat(seatHoldPort.tryHold(List.of(seat.getId()), owner, Duration.ofMinutes(5))).isTrue();
+
+        paymentService.create(member.getId(), new PaymentRequest(
+                reservation.getId(),
+                PaymentMethod.CASH,
+                "SUCCESS"
+        ));
+
+        assertThat(seatHoldPort.tryHold(
+                List.of(seat.getId()),
+                "another-owner",
+                Duration.ofMinutes(1)
+        )).isTrue();
     }
 }

@@ -40,7 +40,7 @@ public class SeatPersistenceAdapter implements SeatPersistencePort {
     }
 
     @Override
-    public Optional<Seat> findByIdWithPessimisticLock(Long id) {
-        return seatRepository.findByIdWithPessimisticLock(id);
+    public int holdIfAvailable(Long id) {
+        return seatRepository.holdIfAvailable(id);
     }
 }

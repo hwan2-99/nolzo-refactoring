@@ -63,10 +63,24 @@ public class SeatService implements SeatUseCase {
 
     @Transactional
     public void updateWithReservation(List<Seat> seats) {
-        for (Seat seat : seats) {
-            Seat lockedSeat = findSeatByIdWithPessimisticLock(seat.getId());
-            validateIsAvailable(lockedSeat);
-            lockedSeat.updateStatus(SeatStatus.WAITING);
+        if (seats == null || seats.isEmpty()
+                || seats.stream().anyMatch(seat -> seat == null || seat.getId() == null)) {
+            throw new IllegalArgumentException("유효한 좌석이 필요합니다.");
+        }
+
+        List<Long> seatIds = seats.stream()
+                .map(Seat::getId)
+                .sorted()
+                .toList();
+
+        if (seatIds.stream().distinct().count() != seatIds.size()) {
+            throw new IllegalArgumentException("중복된 좌석이 포함되어 있습니다.");
+        }
+
+        for (Long seatId : seatIds) {
+            if (seatPersistencePort.holdIfAvailable(seatId) == 0) {
+                throw new SeatException(seatId);
+            }
         }
     }
 
@@ -76,11 +90,6 @@ public class SeatService implements SeatUseCase {
             Seat seat = ticket.getSeat();
             seat.updateStatus(seatStatus);
         }
-    }
-
-    private Seat findSeatByIdWithPessimisticLock(Long id) {
-        return seatPersistencePort.findByIdWithPessimisticLock(id)
-                .orElseThrow(() -> new IllegalArgumentException("Seat with id " + id + " not found"));
     }
 
     private void validateIsAvailable(Seat seat) {

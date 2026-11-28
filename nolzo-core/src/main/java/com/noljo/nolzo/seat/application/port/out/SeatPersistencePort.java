@@ -16,7 +16,7 @@ public interface SeatPersistencePort {
 
     Optional<Seat> findById(Long id);
 
-    Optional<Seat> findByIdWithPessimisticLock(Long id);
+    int holdIfAvailable(Long id);
 
     default Seat getOrThrow(Long id) {
         return findById(id).orElseThrow(
