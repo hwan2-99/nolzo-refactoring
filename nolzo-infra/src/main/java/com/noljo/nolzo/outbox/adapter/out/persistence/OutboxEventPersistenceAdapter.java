@@ -6,6 +6,7 @@ import com.noljo.nolzo.outbox.domain.OutboxEvent;
 import com.noljo.nolzo.outbox.domain.OutboxEventStatus;
 import com.noljo.nolzo.outbox.repository.OutboxEventRepository;
 import java.util.List;
+import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
@@ -22,9 +23,17 @@ public class OutboxEventPersistenceAdapter implements SaveOutboxEventPort, LoadO
     }
 
     @Override
-    public List<OutboxEvent> findPublishableEvents(int limit) {
-        return outboxEventRepository.findByStatusInOrderByIdAsc(
-                List.of(OutboxEventStatus.PENDING, OutboxEventStatus.FAILED),
+    public List<OutboxEvent> findPublishableEvents(
+            int limit,
+            LocalDateTime now,
+            LocalDateTime processingTimeoutThreshold
+    ) {
+        return outboxEventRepository.findPublishableEvents(
+                OutboxEventStatus.PENDING,
+                OutboxEventStatus.FAILED,
+                OutboxEventStatus.PROCESSING,
+                now,
+                processingTimeoutThreshold,
                 PageRequest.of(0, limit)
         );
     }

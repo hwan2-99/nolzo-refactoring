@@ -95,3 +95,8 @@ app:
     publish:
       batch-size: 10
       fixed-delay-ms: 3000
+      max-attempts: 3
+      initial-backoff-ms: 100
+      max-backoff-ms: 1000
+      processing-timeout-ms: 1000
+      lock-at-most-for: PT5S
