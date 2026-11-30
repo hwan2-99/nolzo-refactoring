@@ -1,8 +1,9 @@
 package com.noljo.nolzo.notification.application.port.out;
 
-import java.time.LocalDateTime;
+import com.noljo.nolzo.notification.domain.NotificationDelivery;
+import java.util.Optional;
 
 public interface LoadNotificationDeliveryPort {
 
-    boolean hasSentHistory(Long subscriptionId, LocalDateTime sentAt);
+    Optional<NotificationDelivery> findByDeliveryKey(String deliveryKey);
 }

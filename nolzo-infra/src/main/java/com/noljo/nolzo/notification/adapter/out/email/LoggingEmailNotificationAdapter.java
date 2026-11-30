@@ -9,8 +9,9 @@ import org.springframework.stereotype.Component;
 public class LoggingEmailNotificationAdapter implements SendEmailNotificationPort {
 
     @Override
-    public void send(String recipient, String subject, String body) {
-        // TODO: 실제 메일 서버(SMTP, SES 등) 연동 시 이 지점을 실제 발송 로직으로 교체한다.
-        log.info("Email notification sent. recipient={}, subject={}, body={}", recipient, subject, body);
+    public void send(String deliveryKey, String recipient, String subject, String body) {
+        // TODO: 실제 메일 공급자 연동 시 deliveryKey를 공급자의 멱등 키로 전달한다.
+        log.info("Email notification sent. deliveryKey={}, recipient={}, subject={}, body={}",
+                deliveryKey, recipient, subject, body);
     }
 }

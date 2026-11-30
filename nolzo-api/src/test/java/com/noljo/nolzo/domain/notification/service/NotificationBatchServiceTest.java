@@ -84,6 +84,13 @@ class NotificationBatchServiceTest {
         notificationBatchService.handle(request);
 
         verify(sendEmailNotificationPort).send(
+                "seat-available:%d:%d:%d:%s:%d".formatted(
+                        event.getId(),
+                        schedule.getId(),
+                        100L,
+                        LocalDateTime.of(2026, 4, 26, 12, 0),
+                        subscription.getId()
+                ),
                 member.getEmail(),
                 "[NOLZO] " + event.getTitle() + " 빈자리가 발생했습니다.",
                 """
@@ -128,7 +135,8 @@ class NotificationBatchServiceTest {
         notificationBatchService.handle(request);
         notificationBatchService.handle(request);
 
-        verify(sendEmailNotificationPort, times(1)).send(anyString(), anyString(), anyString());
+        verify(sendEmailNotificationPort, times(1))
+                .send(anyString(), anyString(), anyString(), anyString());
         assertThat(notificationDeliveryRepository.findAll()).hasSize(1);
     }
 
@@ -150,7 +158,7 @@ class NotificationBatchServiceTest {
 
         doThrow(new RuntimeException("mail send failed"))
                 .when(sendEmailNotificationPort)
-                .send(anyString(), anyString(), anyString());
+                .send(anyString(), anyString(), anyString(), anyString());
 
         notificationBatchService.handle(new NotificationBatchRequest(
                 event.getId(),
@@ -161,7 +169,8 @@ class NotificationBatchServiceTest {
                 List.of(subscription.getId())
         ));
 
-        verify(sendEmailNotificationPort, times(3)).send(anyString(), anyString(), anyString());
+        verify(sendEmailNotificationPort, times(3))
+                .send(anyString(), anyString(), anyString(), anyString());
         assertThat(notificationDeliveryRepository.findAll()).hasSize(1);
         assertThat(notificationDeliveryRepository.findAll().get(0).getStatus())
                 .isEqualTo(NotificationDeliveryStatus.FAILED);

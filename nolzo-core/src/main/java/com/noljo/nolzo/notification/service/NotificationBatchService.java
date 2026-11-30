@@ -5,11 +5,8 @@ import com.noljo.nolzo.event.entity.Event;
 import com.noljo.nolzo.member.application.port.out.MemberPersistencePort;
 import com.noljo.nolzo.member.entity.Member;
 import com.noljo.nolzo.notification.application.port.in.HandleNotificationBatchUseCase;
-import com.noljo.nolzo.notification.application.port.out.LoadNotificationDeliveryPort;
 import com.noljo.nolzo.notification.application.port.out.LoadSeatAvailabilitySubscriptionPort;
-import com.noljo.nolzo.notification.application.port.out.SaveNotificationDeliveryPort;
 import com.noljo.nolzo.notification.application.port.out.SendEmailNotificationPort;
-import com.noljo.nolzo.notification.domain.NotificationDelivery;
 import com.noljo.nolzo.notification.domain.NotificationSendResult;
 import com.noljo.nolzo.notification.domain.SeatAvailabilitySubscription;
 import com.noljo.nolzo.notification.domain.event.NotificationBatchRequest;
@@ -26,8 +23,7 @@ import org.springframework.stereotype.Service;
 public class NotificationBatchService implements HandleNotificationBatchUseCase {
 
     private final LoadSeatAvailabilitySubscriptionPort loadSeatAvailabilitySubscriptionPort;
-    private final LoadNotificationDeliveryPort loadNotificationDeliveryPort;
-    private final SaveNotificationDeliveryPort saveNotificationDeliveryPort;
+    private final NotificationDeliveryStateService notificationDeliveryStateService;
     private final SendEmailNotificationPort sendEmailNotificationPort;
     private final MemberPersistencePort memberPersistencePort;
     private final EventPersistencePort eventPersistencePort;
@@ -68,14 +64,30 @@ public class NotificationBatchService implements HandleNotificationBatchUseCase 
         }
 
         String recipient = getRecipient(subscription);
-        NotificationSendResult result = sendWithRetry(recipient, targetEvent, event);
-
-        if (result.success()) {
-            saveSuccess(event, subscription, recipient);
+        String deliveryKey = createDeliveryKey(event, subscription);
+        boolean shouldSend = notificationDeliveryStateService.begin(
+                deliveryKey,
+                subscription.getId(),
+                subscription.getMemberId(),
+                event.eventId(),
+                event.eventScheduleId(),
+                event.seatGrade(),
+                subscription.getChannel(),
+                recipient
+        );
+        if (!shouldSend) {
             return;
         }
 
-        saveFailure(event, subscription, recipient, result.failureReason());
+        NotificationSendResult result = sendWithRetry(deliveryKey, recipient, targetEvent, event);
+
+        if (result.success()) {
+            notificationDeliveryStateService.markSent(deliveryKey, LocalDateTime.now());
+            subscription.updateLastNotifiedAt(event.availableAt());
+            return;
+        }
+
+        notificationDeliveryStateService.markFailed(deliveryKey, result.failureReason());
     }
 
     private String getRecipient(SeatAvailabilitySubscription subscription) {
@@ -84,15 +96,21 @@ public class NotificationBatchService implements HandleNotificationBatchUseCase 
     }
 
     private boolean shouldSkipNotification(SeatAvailabilitySubscription subscription, LocalDateTime availableAt) {
-        return alreadySent(subscription, availableAt) || isCooldownActive(subscription, availableAt);
+        return isCooldownActive(subscription, availableAt);
     }
 
-    private NotificationSendResult sendWithRetry(String recipient, Event targetEvent, SeatAvailableEvent event) {
+    private NotificationSendResult sendWithRetry(
+            String deliveryKey,
+            String recipient,
+            Event targetEvent,
+            SeatAvailableEvent event
+    ) {
         Exception failure = null;
 
         for (int attempt = 0; attempt < retryAttempts; attempt++) {
             try {
                 sendEmailNotificationPort.send(
+                        deliveryKey,
                         recipient,
                         createSubject(targetEvent),
                         createBody(targetEvent, event)
@@ -108,46 +126,6 @@ public class NotificationBatchService implements HandleNotificationBatchUseCase 
         );
     }
 
-    private void saveSuccess(
-            SeatAvailableEvent event,
-            SeatAvailabilitySubscription subscription,
-            String recipient
-    ) {
-        subscription.updateLastNotifiedAt(event.availableAt());
-        saveNotificationDeliveryPort.save(new NotificationDelivery(
-                subscription.getId(),
-                subscription.getMemberId(),
-                event.eventId(),
-                event.eventScheduleId(),
-                event.seatGrade(),
-                subscription.getChannel(),
-                recipient,
-                event.availableAt()
-        ));
-    }
-
-    private void saveFailure(
-            SeatAvailableEvent event,
-            SeatAvailabilitySubscription subscription,
-            String recipient,
-            String failureReason
-    ) {
-        saveNotificationDeliveryPort.save(new NotificationDelivery(
-                subscription.getId(),
-                subscription.getMemberId(),
-                event.eventId(),
-                event.eventScheduleId(),
-                event.seatGrade(),
-                subscription.getChannel(),
-                recipient,
-                failureReason
-        ));
-    }
-
-    private boolean alreadySent(SeatAvailabilitySubscription subscription, LocalDateTime availableAt) {
-        return loadNotificationDeliveryPort.hasSentHistory(subscription.getId(), availableAt);
-    }
-
     private boolean isCooldownActive(SeatAvailabilitySubscription subscription, LocalDateTime availableAt) {
         LocalDateTime lastNotifiedAt = subscription.getLastNotifiedAt();
 
@@ -156,6 +134,19 @@ public class NotificationBatchService implements HandleNotificationBatchUseCase 
         }
 
         return !availableAt.isAfter(lastNotifiedAt.plusMinutes(cooldownMinutes));
+    }
+
+    private String createDeliveryKey(
+            SeatAvailableEvent event,
+            SeatAvailabilitySubscription subscription
+    ) {
+        return "seat-available:%d:%d:%d:%s:%d".formatted(
+                event.eventId(),
+                event.eventScheduleId(),
+                event.seatId(),
+                event.availableAt(),
+                subscription.getId()
+        );
     }
 
     private String createSubject(Event event) {
