@@ -1,11 +1,13 @@
 package com.noljo.nolzo.notification.adapter.producer;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.noljo.nolzo.notification.adapter.message.NotificationBatchRequestMessage;
 import com.noljo.nolzo.notification.domain.event.NotificationBatchRequest;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -40,7 +42,13 @@ class KafkaNotificationBatchRequestPublisherTest {
                 List.of(1L, 2L, 3L)
         );
 
-        kafkaNotificationBatchRequestPublisher.publish(request);
+        when(kafkaTemplate.send(
+                "notification-batch-requests",
+                "10",
+                NotificationBatchRequestMessage.from(request)
+        )).thenReturn(CompletableFuture.completedFuture(null));
+
+        kafkaNotificationBatchRequestPublisher.publish(request).join();
 
         verify(kafkaTemplate).send(
                 "notification-batch-requests",

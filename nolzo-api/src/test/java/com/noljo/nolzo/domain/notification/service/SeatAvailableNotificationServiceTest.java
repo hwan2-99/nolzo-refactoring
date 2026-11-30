@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.noljo.nolzo.event.application.port.out.EventPersistencePort;
 import com.noljo.nolzo.event.entity.Event;
@@ -26,6 +27,8 @@ import com.noljo.nolzo.support.fixture.MemberFixture;
 import com.noljo.nolzo.support.fixture.ScheduleFixture;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +55,12 @@ class SeatAvailableNotificationServiceTest {
 
     @MockBean
     private PublishNotificationBatchRequestPort publishNotificationBatchRequestPort;
+
+    @BeforeEach
+    void setUpPublisher() {
+        when(publishNotificationBatchRequestPort.publish(any()))
+                .thenReturn(CompletableFuture.completedFuture(null));
+    }
 
     @Test
     void 빈자리_이벤트를_처리하면_배치_요청을_발행한다() {
