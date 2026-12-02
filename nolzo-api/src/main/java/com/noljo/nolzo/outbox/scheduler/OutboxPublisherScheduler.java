@@ -15,7 +15,11 @@ public class OutboxPublisherScheduler {
     private final OutboxPublisherService outboxPublisherService;
 
     @Scheduled(fixedDelayString = "${app.outbox.publish.fixed-delay-ms:3000}")
-    @SchedulerLock(name = "outboxPublisherScheduler", lockAtMostFor = "PT30S", lockAtLeastFor = "PT1S")
+    @SchedulerLock(
+            name = "outboxPublisherScheduler",
+            lockAtMostFor = "${app.outbox.publish.lock-at-most-for:PT5M}",
+            lockAtLeastFor = "PT1S"
+    )
     public void publish() {
         log.debug("Outbox publish scheduler triggered.");
         outboxPublisherService.publishPendingEvents();

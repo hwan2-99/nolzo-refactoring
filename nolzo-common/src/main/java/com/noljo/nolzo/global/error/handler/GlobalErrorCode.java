@@ -15,6 +15,7 @@ public enum GlobalErrorCode implements ErrorCode {
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "권한이 없습니다."),
     MISSING_HEADER(HttpStatus.BAD_REQUEST, "요청에 필요한 헤더가 존재하지 않습니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근이 금지되었습니다."),
+    SEAT_ALREADY_HELD(HttpStatus.CONFLICT, "이미 다른 사용자가 선점한 좌석입니다."),
     DUPLICATE_REQUEST(HttpStatus.BAD_REQUEST,"멱등성 체크 위반. 중복 요청입니다.");
 
     public static final String PREFIX = "[GLOBAL ERROR] ";

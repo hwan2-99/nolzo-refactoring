@@ -43,6 +43,9 @@ spring:
       hibernate:
         format_sql: true
     open-in-view: false
+  sql:
+    init:
+      schema-locations: classpath:schema.sql
 
 logging:
   level:
@@ -57,6 +60,10 @@ security:
     expire-length: 36000
 
 app:
+  event:
+    view-count:
+      buffer-flush-delay-ms: 3600000
+      sync-delay-ms: 3600000
   kafka:
     admin:
       enabled: false
@@ -91,3 +98,8 @@ app:
     publish:
       batch-size: 10
       fixed-delay-ms: 3000
+      max-attempts: 3
+      initial-backoff-ms: 100
+      max-backoff-ms: 1000
+      processing-timeout-ms: 1000
+      lock-at-most-for: PT5S

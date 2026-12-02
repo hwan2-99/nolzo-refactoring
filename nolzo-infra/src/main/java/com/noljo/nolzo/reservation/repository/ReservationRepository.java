@@ -69,5 +69,5 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     List<Reservation> findByStatusAndCreatedAtBefore(ReservationStatus status, LocalDateTime time);
 
-    Optional<Reservation> findByIdempotencyKey(String idempotencyKey);
+    Optional<Reservation> findByMemberIdAndIdempotencyKey(Long memberId, String idempotencyKey);
 }

@@ -3,6 +3,7 @@ package com.noljo.nolzo.notification.adapter.producer;
 import com.noljo.nolzo.notification.adapter.message.NotificationBatchRequestMessage;
 import com.noljo.nolzo.notification.application.port.out.PublishNotificationBatchRequestPort;
 import com.noljo.nolzo.notification.domain.event.NotificationBatchRequest;
+import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,12 +21,14 @@ public class KafkaNotificationBatchRequestPublisher implements PublishNotificati
     private String notificationBatchRequestTopic;
 
     @Override
-    public void publish(NotificationBatchRequest request) {
+    public CompletableFuture<Void> publish(NotificationBatchRequest request) {
         NotificationBatchRequestMessage message = NotificationBatchRequestMessage.from(request);
         String key = String.valueOf(request.eventScheduleId());
 
-        kafkaTemplate.send(notificationBatchRequestTopic, key, message);
-        log.info("NotificationBatchRequest sent to Kafka. topic={}, key={}, batchSize={}",
-                notificationBatchRequestTopic, key, request.subscriptionIds().size());
+        return kafkaTemplate.send(notificationBatchRequestTopic, key, message)
+                .thenRun(() -> log.info(
+                        "NotificationBatchRequest acknowledged by Kafka. topic={}, key={}, batchSize={}",
+                        notificationBatchRequestTopic, key, request.subscriptionIds().size()
+                ));
     }
 }

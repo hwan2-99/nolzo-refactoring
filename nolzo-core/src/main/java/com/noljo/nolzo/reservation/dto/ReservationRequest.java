@@ -11,4 +11,15 @@ public record ReservationRequest(
                 .mapToInt(Seat::getPrice)
                 .sum();
     }
+
+    public String idempotencyFingerprint() {
+        String seatIds = seats == null
+                ? "null"
+                : seats.stream()
+                        .map(seat -> seat == null || seat.getId() == null ? "null" : seat.getId().toString())
+                        .sorted()
+                        .reduce((left, right) -> left + "," + right)
+                        .orElse("");
+        return eventId + "|" + seatIds;
+    }
 }

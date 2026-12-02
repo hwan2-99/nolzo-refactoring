@@ -8,9 +8,14 @@ import com.noljo.nolzo.event.dto.EventUpdateRequest;
 import com.noljo.nolzo.event.entity.Event;
 import com.noljo.nolzo.event.entity.EventCategory;
 import com.noljo.nolzo.event.application.port.out.EventPersistencePort;
+import com.noljo.nolzo.event.application.port.out.EventViewCountPort;
+import com.noljo.nolzo.event.application.port.in.EventViewCountUseCase;
 import com.noljo.nolzo.event.service.EventService;
+import com.noljo.nolzo.event.service.EventJsonResponseService;
+import com.noljo.nolzo.event.service.EventViewCountBatchService;
+import com.noljo.nolzo.event.scheduler.EventViewCountBufferScheduler;
 import com.noljo.nolzo.schedule.dto.ScheduleResponse;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.EventFixture;
 import com.noljo.nolzo.support.fixture.FileFixture;
 import org.assertj.core.api.Assertions;
@@ -23,14 +28,29 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
-@ServiceTest
+@RedisIntegrationTest
 class EventServiceTest {
 
     @Autowired
     EventService eventService;
 
     @Autowired
+    EventJsonResponseService eventJsonResponseService;
+
+    @Autowired
     EventPersistencePort eventPersistencePort;
+
+    @Autowired
+    EventViewCountPort eventViewCountPort;
+
+    @Autowired
+    EventViewCountBatchService eventViewCountBatchService;
+
+    @Autowired
+    EventViewCountBufferScheduler eventViewCountBufferScheduler;
+
+    @Autowired
+    EventViewCountUseCase eventViewCountUseCase;
 
     MultipartFile image = FileFixture.dummyImage();
 
@@ -44,9 +64,13 @@ class EventServiceTest {
 
     @Test
     void 이벤트를_조회할_수_있다() {
+        Assertions.assertThat(eventJsonResponseService.findAll()).isEqualTo("[]");
+
         EventRequest dto = EventFixture.캣츠dto();
         EventResponse response = eventService.save(dto, null);
-        Assertions.assertThat(response.getId()).isEqualTo(eventService.findAll().get(0).getId());
+
+        Assertions.assertThat(eventJsonResponseService.findAll())
+                .contains("\"id\":" + response.getId(), "\"title\":\"Cats\"");
     }
 
     @Test
@@ -104,10 +128,12 @@ class EventServiceTest {
         EventRequest dto = EventFixture.캣츠dto();
         EventResponse response = eventService.save(dto, null);
         Long id = response.getId();
+        eventJsonResponseService.findById(id);
 
         eventService.delete(id);
 
-        Assertions.assertThatThrownBy(() -> eventService.findById(id)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> eventJsonResponseService.findById(id))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -117,12 +143,15 @@ class EventServiceTest {
 
         EventResponse savedResponse = eventService.save(originalRequest, null);
         Long id = savedResponse.getId();
+        eventJsonResponseService.findById(id);
 
         EventResponse updatedResponse = eventService.update(id, updateRequest);
 
         Assertions.assertThat(updatedResponse.getTitle()).isEqualTo(updateRequest.getTitle());
         Assertions.assertThat(updatedResponse.getVenue()).isEqualTo(updateRequest.getVenue());
         Assertions.assertThat(updatedResponse.getDescription()).isEqualTo(updateRequest.getDescription());
+        Assertions.assertThat(eventJsonResponseService.findById(id))
+                .contains("\"title\":\"" + updateRequest.getTitle() + "\"");
 
         List<ScheduleResponse> updatedSchedules = eventService.findById(id).getSchedules();
 
@@ -137,7 +166,7 @@ class EventServiceTest {
     }
 
     @Test
-    void 조회하면_viewCount가_1_증가한다() {
+    void 조회수는_Redis에_누적된_후_DB에_반영된다() {
         Event event = Event.builder()
                 .title("뮤지컬 캣츠")
                 .venue("세종문화회관")
@@ -152,7 +181,15 @@ class EventServiceTest {
 
         event = eventPersistencePort.save(event);
 
-        eventService.findById(event.getId());
+        eventViewCountUseCase.record(event.getId());
+        eventViewCountBufferScheduler.flush();
+        Event beforeSync = eventPersistencePort.findById(event.getId()).orElseThrow();
+        Assertions.assertThat(beforeSync.getViewCount()).isZero();
+
+        var batch = eventViewCountPort.prepareBatch();
+        Assertions.assertThat(batch).containsEntry(event.getId(), 1L);
+        eventViewCountBatchService.apply(batch);
+        eventViewCountPort.completeBatch();
         Event updatedEvent = eventPersistencePort.findById(event.getId()).orElseThrow();
 
         Assertions.assertThat(updatedEvent.getViewCount()).isEqualTo(1);

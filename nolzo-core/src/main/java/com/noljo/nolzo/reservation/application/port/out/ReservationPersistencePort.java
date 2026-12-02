@@ -39,5 +39,5 @@ public interface ReservationPersistencePort {
 
     List<Reservation> findByStatusAndCreatedAtBefore(ReservationStatus status, LocalDateTime time);
 
-    Optional<Reservation> findByIdempotencyKey(String idempotencyKey);
+    Optional<Reservation> findByMemberIdAndIdempotencyKey(Long memberId, String idempotencyKey);
 }

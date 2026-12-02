@@ -82,7 +82,7 @@ public class ReservationPersistenceAdapter implements ReservationPersistencePort
     }
 
     @Override
-    public Optional<Reservation> findByIdempotencyKey(String idempotencyKey) {
-        return reservationRepository.findByIdempotencyKey(idempotencyKey);
+    public Optional<Reservation> findByMemberIdAndIdempotencyKey(Long memberId, String idempotencyKey) {
+        return reservationRepository.findByMemberIdAndIdempotencyKey(memberId, idempotencyKey);
     }
 }

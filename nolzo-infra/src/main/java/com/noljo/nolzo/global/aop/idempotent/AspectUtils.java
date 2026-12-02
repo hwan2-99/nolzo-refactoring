@@ -15,6 +15,18 @@ public class AspectUtils {
             String keyExpression,
             String prefix
     ) {
+        Object parsed = parseExpression(signature, proceedingJoinPoint, keyExpression);
+
+        return Optional.ofNullable(parsed)
+                .map(i -> prefix + i)
+                .orElseThrow(() -> new IllegalArgumentException("키는 null이 될 수 없습니다."));
+    }
+
+    public static Object parseExpression(
+            MethodSignature signature,
+            ProceedingJoinPoint proceedingJoinPoint,
+            String expression
+    ) {
         String[] parameterNames = signature.getParameterNames();
         Object[] args = proceedingJoinPoint.getArgs();
 
@@ -24,10 +36,6 @@ public class AspectUtils {
         for (int i = 0; i < parameterNames.length; i++) {
             context.setVariable(parameterNames[i], args[i]);
         }
-        var parsed = parser.parseExpression(keyExpression).getValue(context, Object.class);
-
-        return Optional.ofNullable(parsed)
-                .map(i -> prefix + i)
-                .orElseThrow(() -> new IllegalArgumentException("키는 null이 될 수 없습니다."));
+        return parser.parseExpression(expression).getValue(context, Object.class);
     }
 }

@@ -6,7 +6,7 @@ server:
     mbeanregistry:
       enabled: true
     threads:
-      max: 400
+      max: 120
       min-spare: 20
     max-connections: 10000
     accept-count: 200
@@ -58,6 +58,9 @@ spring:
   sql:
     init:
       mode: ${SQL_INIT_MODE:always}
+      schema-locations:
+        - classpath:schema.sql
+        - classpath:schema-mysql.sql
 
 # JWT 설정
 jwt:

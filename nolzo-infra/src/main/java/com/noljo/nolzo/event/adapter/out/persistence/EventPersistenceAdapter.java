@@ -58,6 +58,11 @@ public class EventPersistenceAdapter implements EventPersistencePort {
     }
 
     @Override
+    public int incrementViewCount(Long eventId, Long delta) {
+        return eventRepository.incrementViewCount(eventId, delta);
+    }
+
+    @Override
     public Slice<Event> findByEventCategoryAndAgeLimitLessThanEqual(EventCategory category, Integer age,
                                                                     Pageable pageable) {
         return eventRepository.findByEventCategoryAndAgeLimitLessThanEqual(category, age, pageable);

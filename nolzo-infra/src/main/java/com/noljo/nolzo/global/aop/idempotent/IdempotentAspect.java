@@ -1,6 +1,10 @@
 package com.noljo.nolzo.global.aop.idempotent;
 
-import com.noljo.nolzo.global.error.exception.SeatException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.noljo.nolzo.global.idempotency.IdempotencyHashGenerator;
+import java.lang.reflect.InvocationTargetException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -9,6 +13,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -20,55 +25,172 @@ import org.springframework.stereotype.Component;
 public class IdempotentAspect {
 
     private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
 
     @Around("@annotation(com.noljo.nolzo.global.aop.idempotent.Idempotent)")
     public Object checkIdempotency(ProceedingJoinPoint joinPoint) throws Throwable {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         Idempotent annotation = signature.getMethod().getAnnotation(Idempotent.class);
+        String idempotencyKey = AspectUtils.parseKey(
+                signature,
+                joinPoint,
+                annotation.key(),
+                annotation.prefix()
+        );
+        String requestHash = createRequestHash(signature, joinPoint, annotation);
 
-        String idempotentKey = AspectUtils.parseKey(signature, joinPoint, annotation.key(), annotation.prefix());
-        log.info("멱등성 체크 시작: {}", idempotentKey);
-        return checkAndSet(joinPoint, annotation, idempotentKey);
-    }
-
-    private Object checkAndSet(ProceedingJoinPoint joinPoint, Idempotent annotation, String idempotentKey)
-            throws Throwable {
+        Boolean acquired;
         try {
-            log.info("Redis에 키 설정 시도: {}", idempotentKey);
-            Boolean isSet = redisTemplate.opsForValue().setIfAbsent(
-                    idempotentKey,
-                    "1",
+            acquired = redisTemplate.opsForValue().setIfAbsent(
+                    idempotencyKey,
+                    serialize(IdempotencyEntry.processing(requestHash)),
                     annotation.expiration(),
                     annotation.timeUnit()
             );
+        } catch (RuntimeException exception) {
+            log.warn("Redis 멱등성 저장소를 사용할 수 없어 DB 안전장치로 진행합니다. key={}",
+                    idempotencyKey, exception);
+            return joinPoint.proceed();
+        }
 
-            if (Boolean.FALSE.equals(isSet)) {
-                Class<? extends RuntimeException> exClass = annotation.exceptionOnDuplicate();
-                log.info("멱등성 위반: {}", idempotentKey);
-                try {
-                    throw exClass.getConstructor(String.class)
-                            .newInstance("중복 요청입니다. key=" + idempotentKey);
-                } catch (NoSuchMethodException ignore) {
-                    throw exClass.getConstructor().newInstance();
-                }
-            }
+        if (!Boolean.TRUE.equals(acquired)) {
+            return handleExistingEntry(joinPoint, signature, annotation, idempotencyKey, requestHash);
+        }
 
-            log.info("멱등성 키 설정 성공: {}", idempotentKey);
-            log.info("메서드 실행 시작: {}", joinPoint.getSignature().getName());
+        try {
             Object result = joinPoint.proceed();
-            log.info("메서드 실행 완료: {}", joinPoint.getSignature().getName());
+            cacheSucceededResponse(annotation, idempotencyKey, requestHash, result);
             return result;
+        } catch (Throwable throwable) {
+            deleteSafely(idempotencyKey);
+            throw throwable;
+        }
+    }
 
-        } catch (SeatException e) {
-            log.info("비즈니스 예외 발생, 멱등성 키 삭제: {}", idempotentKey);
-            redisTemplate.delete(idempotentKey);
-            throw e;
-        } catch (Exception e) {
-            log.error("멱등성 체크 중 오류 발생: {}", e.getMessage(), e);
-            if (e instanceof RuntimeException) {
-                throw e;
+    private Object handleExistingEntry(
+            ProceedingJoinPoint joinPoint,
+            MethodSignature signature,
+            Idempotent annotation,
+            String idempotencyKey,
+            String requestHash
+    ) throws Throwable {
+        String cachedValue;
+        try {
+            cachedValue = redisTemplate.opsForValue().get(idempotencyKey);
+        } catch (DataAccessException exception) {
+            log.warn("Redis 멱등성 조회에 실패해 DB 안전장치로 진행합니다. key={}",
+                    idempotencyKey, exception);
+            return joinPoint.proceed();
+        }
+
+        if (cachedValue == null) {
+            return joinPoint.proceed();
+        }
+
+        IdempotencyEntry entry;
+        try {
+            entry = deserialize(cachedValue);
+        } catch (RuntimeException exception) {
+            log.warn("Redis 멱등성 상태를 읽을 수 없어 DB 안전장치로 진행합니다. key={}",
+                    idempotencyKey, exception);
+            deleteSafely(idempotencyKey);
+            return joinPoint.proceed();
+        }
+        if (!requestHash.equals(entry.requestHash())) {
+            throw createDuplicateException(
+                    annotation,
+                    "동일한 Idempotency-Key를 다른 요청에 사용할 수 없습니다. key=" + idempotencyKey
+            );
+        }
+
+        if (entry.status() == IdempotencyStatus.SUCCEEDED && entry.response() != null) {
+            JavaType returnType = objectMapper.getTypeFactory()
+                    .constructType(signature.getMethod().getGenericReturnType());
+            return objectMapper.convertValue(entry.response(), returnType);
+        }
+
+        throw createDuplicateException(
+                annotation,
+                "동일한 요청이 처리 중입니다. key=" + idempotencyKey
+        );
+    }
+
+    private String createRequestHash(
+            MethodSignature signature,
+            ProceedingJoinPoint joinPoint,
+            Idempotent annotation
+    ) {
+        Object requestIdentity = annotation.request().isBlank()
+                ? joinPoint.getArgs()
+                : AspectUtils.parseExpression(signature, joinPoint, annotation.request());
+        try {
+            return IdempotencyHashGenerator.sha256(objectMapper.writeValueAsString(requestIdentity));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("멱등 요청 해시 생성에 실패했습니다.", exception);
+        }
+    }
+
+    private void cacheSucceededResponse(
+            Idempotent annotation,
+            String idempotencyKey,
+            String requestHash,
+            Object result
+    ) {
+        try {
+            IdempotencyEntry entry = IdempotencyEntry.succeeded(
+                    requestHash,
+                    objectMapper.valueToTree(result)
+            );
+            redisTemplate.opsForValue().set(
+                    idempotencyKey,
+                    serialize(entry),
+                    annotation.expiration(),
+                    annotation.timeUnit()
+            );
+        } catch (RuntimeException exception) {
+            log.warn("성공 응답을 Redis에 저장하지 못했습니다. DB에서 복구할 수 있습니다. key={}",
+                    idempotencyKey, exception);
+        }
+    }
+
+    private String serialize(IdempotencyEntry entry) {
+        try {
+            return objectMapper.writeValueAsString(entry);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("멱등성 상태 직렬화에 실패했습니다.", exception);
+        }
+    }
+
+    private IdempotencyEntry deserialize(String value) {
+        try {
+            return objectMapper.readValue(value, IdempotencyEntry.class);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("멱등성 상태 역직렬화에 실패했습니다.", exception);
+        }
+    }
+
+    private RuntimeException createDuplicateException(Idempotent annotation, String message) {
+        Class<? extends RuntimeException> exceptionType = annotation.exceptionOnDuplicate();
+        try {
+            return exceptionType.getConstructor(String.class).newInstance(message);
+        } catch (NoSuchMethodException exception) {
+            try {
+                return exceptionType.getConstructor().newInstance();
+            } catch (InstantiationException | IllegalAccessException |
+                     InvocationTargetException | NoSuchMethodException reflectionException) {
+                throw new IllegalStateException("중복 요청 예외를 생성할 수 없습니다.", reflectionException);
             }
-            throw new RuntimeException("멱등성 체크 중 오류가 발생했습니다.", e);
+        } catch (InstantiationException | IllegalAccessException | InvocationTargetException exception) {
+            throw new IllegalStateException("중복 요청 예외를 생성할 수 없습니다.", exception);
+        }
+    }
+
+    private void deleteSafely(String idempotencyKey) {
+        try {
+            redisTemplate.delete(idempotencyKey);
+        } catch (DataAccessException exception) {
+            log.warn("실패한 요청의 Redis 멱등성 키를 삭제하지 못했습니다. key={}",
+                    idempotencyKey, exception);
         }
     }
 }

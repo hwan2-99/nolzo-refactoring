@@ -7,12 +7,19 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "outbox_event")
+@Table(
+        name = "outbox_event",
+        indexes = {
+                @Index(name = "idx_outbox_retry", columnList = "status, next_attempt_at, id"),
+                @Index(name = "idx_outbox_processing", columnList = "status, processing_started_at, id")
+        }
+)
 public class OutboxEvent {
 
     @Id
@@ -34,6 +41,10 @@ public class OutboxEvent {
     private OutboxEventStatus status;
 
     private int retryCount;
+
+    private LocalDateTime nextAttemptAt;
+
+    private LocalDateTime processingStartedAt;
 
     @Column(columnDefinition = "TEXT")
     private String lastErrorMessage;
@@ -60,16 +71,40 @@ public class OutboxEvent {
         this.createdAt = LocalDateTime.now();
     }
 
-    public void markPublished() {
+    public void markProcessing(LocalDateTime processingStartedAt) {
+        this.status = OutboxEventStatus.PROCESSING;
+        this.processingStartedAt = processingStartedAt;
+        this.nextAttemptAt = null;
+    }
+
+    public void markPublished(LocalDateTime publishedAt) {
         this.status = OutboxEventStatus.PUBLISHED;
-        this.publishedAt = LocalDateTime.now();
+        this.publishedAt = publishedAt;
+        this.processingStartedAt = null;
+        this.nextAttemptAt = null;
         this.lastErrorMessage = null;
     }
 
-    public void markFailed(String message) {
-        this.status = OutboxEventStatus.FAILED;
+    public void markFailed(String message, LocalDateTime nextAttemptAt, int maxAttempts) {
         this.retryCount++;
         this.lastErrorMessage = message;
+        this.processingStartedAt = null;
+
+        if (this.retryCount >= maxAttempts) {
+            this.status = OutboxEventStatus.DEAD;
+            this.nextAttemptAt = null;
+            return;
+        }
+
+        this.status = OutboxEventStatus.FAILED;
+        this.nextAttemptAt = nextAttemptAt;
+    }
+
+    public void markDead(String message) {
+        this.status = OutboxEventStatus.DEAD;
+        this.lastErrorMessage = message;
+        this.processingStartedAt = null;
+        this.nextAttemptAt = null;
     }
 
     public Long getId() {
@@ -90,5 +125,21 @@ public class OutboxEvent {
 
     public int getRetryCount() {
         return retryCount;
+    }
+
+    public LocalDateTime getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    public LocalDateTime getProcessingStartedAt() {
+        return processingStartedAt;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public LocalDateTime getPublishedAt() {
+        return publishedAt;
     }
 }

@@ -21,7 +21,8 @@ import com.noljo.nolzo.schedule.entity.Schedule;
 import com.noljo.nolzo.schedule.application.port.out.SchedulePersistencePort;
 import com.noljo.nolzo.seat.entity.Seat;
 import com.noljo.nolzo.seat.application.port.out.SeatPersistencePort;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.seat.application.port.out.SeatHoldPort;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.*;
 import com.noljo.nolzo.ticket.entity.TicketStatus;
 import com.noljo.nolzo.ticket.application.port.out.TicketPersistencePort;
@@ -35,8 +36,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.time.Duration;
 
-@ServiceTest
+@RedisIntegrationTest
 public class ReservationServiceTest {
 
     @Autowired
@@ -53,6 +55,8 @@ public class ReservationServiceTest {
     private ReservationPersistencePort reservationPersistencePort;
     @Autowired
     private TicketPersistencePort ticketPersistencePort;
+    @Autowired
+    private SeatHoldPort seatHoldPort;
 
     @Test
     void 같은_좌석은_동시에_접근이_불가능하다() throws InterruptedException {
@@ -97,6 +101,24 @@ public class ReservationServiceTest {
 
         assertThat(errors).anyMatch(Objects::isNull);
         assertThat(errors).anyMatch(e -> e instanceof SeatException);
+    }
+
+    @Test
+    void 예약_트랜잭션이_롤백되면_Redis_좌석_선점도_해제한다() {
+        Member member = memberPersistencePort.save(MemberFixture.회원());
+        Event event = eventPersistencePort.save(EventFixture.캣츠());
+        Schedule schedule = schedulePersistencePort.save(ScheduleFixture.공연_스케쥴(event));
+        Seat unavailableSeat = seatPersistencePort.save(SeatFixture.VIP좌석(schedule));
+        ReservationRequest request = new ReservationRequest(event.getId(), List.of(unavailableSeat));
+
+        assertThatThrownBy(() -> reservationService.create(member.getId(), request, "rollback-test"))
+                .isInstanceOf(SeatException.class);
+
+        assertThat(seatHoldPort.tryHold(
+                List.of(unavailableSeat.getId()),
+                "another-owner",
+                Duration.ofMinutes(1)
+        )).isTrue();
     }
 
     @Test

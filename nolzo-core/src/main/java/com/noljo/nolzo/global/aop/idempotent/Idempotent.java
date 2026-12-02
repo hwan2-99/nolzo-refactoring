@@ -15,6 +15,8 @@ public @interface Idempotent {
 
     String prefix();
 
+    String request() default "";
+
     long expiration() default 5L;
 
     TimeUnit timeUnit() default TimeUnit.MINUTES;

@@ -1,5 +1,7 @@
 package com.noljo.nolzo.schedule.dto;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.noljo.nolzo.schedule.entity.Schedule;
 import lombok.Getter;
 import java.time.LocalDate;
@@ -14,7 +16,14 @@ public class ScheduleResponse {
     private final LocalDateTime reservationStart;
     private final LocalDateTime reservationEnd;
 
-    public ScheduleResponse(Long id, LocalDate showDate, LocalTime showTime, LocalDateTime reservationStart,LocalDateTime reservationEnd) {
+    @JsonCreator
+    public ScheduleResponse(
+            @JsonProperty("id") Long id,
+            @JsonProperty("showDate") LocalDate showDate,
+            @JsonProperty("showTime") LocalTime showTime,
+            @JsonProperty("reservationStart") LocalDateTime reservationStart,
+            @JsonProperty("reservationEnd") LocalDateTime reservationEnd
+    ) {
         this.id = id;
         this.showDate = showDate;
         this.showTime = showTime;

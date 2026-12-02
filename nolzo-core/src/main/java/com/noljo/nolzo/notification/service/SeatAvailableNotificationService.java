@@ -73,6 +73,6 @@ public class SeatAvailableNotificationService implements HandleSeatAvailableUseC
                 event.seatGrade(),
                 event.availableAt(),
                 subscriptionIds
-        ));
+        )).join();
     }
 }
