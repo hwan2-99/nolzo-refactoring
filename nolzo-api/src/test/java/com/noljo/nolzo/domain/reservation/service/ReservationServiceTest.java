@@ -22,7 +22,7 @@ import com.noljo.nolzo.schedule.application.port.out.SchedulePersistencePort;
 import com.noljo.nolzo.seat.entity.Seat;
 import com.noljo.nolzo.seat.application.port.out.SeatPersistencePort;
 import com.noljo.nolzo.seat.application.port.out.SeatHoldPort;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.*;
 import com.noljo.nolzo.ticket.entity.TicketStatus;
 import com.noljo.nolzo.ticket.application.port.out.TicketPersistencePort;
@@ -38,7 +38,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.time.Duration;
 
-@ServiceTest
+@RedisIntegrationTest
 public class ReservationServiceTest {
 
     @Autowired

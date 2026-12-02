@@ -20,7 +20,7 @@ import com.noljo.nolzo.seat.entity.Seat;
 import com.noljo.nolzo.seat.entity.SeatStatus;
 import com.noljo.nolzo.seat.application.port.out.SeatPersistencePort;
 import com.noljo.nolzo.seat.application.port.out.SeatHoldPort;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.EventFixture;
 import com.noljo.nolzo.support.fixture.MemberFixture;
 import com.noljo.nolzo.support.fixture.PaymentFixture;
@@ -35,7 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Duration;
 import java.util.List;
 
-@ServiceTest
+@RedisIntegrationTest
 public class PaymentServiceTest {
     @Autowired
     private MemberPersistencePort memberPersistencePort;

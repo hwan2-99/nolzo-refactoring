@@ -31,5 +31,23 @@ dependencies {
     testImplementation 'org.mockito:mockito-inline:2.13.0'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:testcontainers:1.21.4'
+    testImplementation 'org.redisson:redisson:3.16.0'
     testRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform {
+        excludeTags 'redis-integration'
+    }
+}
+
+tasks.register('redisIntegrationTest', Test) {
+    description = 'Runs Redis integration tests backed by Testcontainers.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'redis-integration'
+    }
+    shouldRunAfter tasks.named('test')
 }

@@ -12,7 +12,7 @@ import com.noljo.nolzo.seat.entity.SeatStatus;
 import com.noljo.nolzo.global.error.exception.SeatException;
 import com.noljo.nolzo.seat.application.port.out.SeatPersistencePort;
 import com.noljo.nolzo.seat.service.SeatService;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.EventFixture;
 import com.noljo.nolzo.support.fixture.ScheduleFixture;
 import com.noljo.nolzo.support.fixture.SeatFixture;
@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.util.List;
 
-@ServiceTest
+@RedisIntegrationTest
 public class SeatServiceTest {
     @Autowired
     private SeatPersistencePort seatPersistencePort;

@@ -9,12 +9,12 @@ import com.noljo.nolzo.queue.application.QueueService;
 import com.noljo.nolzo.queue.domain.QueueEntry;
 import com.noljo.nolzo.queue.domain.QueueStatus;
 import com.noljo.nolzo.queue.repository.QueueEntryRepository;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.MemberFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-@ServiceTest
+@RedisIntegrationTest
 class QueueServiceTest {
 
     @Autowired

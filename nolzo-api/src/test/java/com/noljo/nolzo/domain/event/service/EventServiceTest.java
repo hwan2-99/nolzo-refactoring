@@ -15,7 +15,7 @@ import com.noljo.nolzo.event.service.EventJsonResponseService;
 import com.noljo.nolzo.event.service.EventViewCountBatchService;
 import com.noljo.nolzo.event.scheduler.EventViewCountBufferScheduler;
 import com.noljo.nolzo.schedule.dto.ScheduleResponse;
-import com.noljo.nolzo.support.annotation.ServiceTest;
+import com.noljo.nolzo.support.annotation.RedisIntegrationTest;
 import com.noljo.nolzo.support.fixture.EventFixture;
 import com.noljo.nolzo.support.fixture.FileFixture;
 import org.assertj.core.api.Assertions;
@@ -28,7 +28,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
-@ServiceTest
+@RedisIntegrationTest
 class EventServiceTest {
 
     @Autowired
