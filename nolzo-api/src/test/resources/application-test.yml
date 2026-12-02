@@ -43,6 +43,9 @@ spring:
       hibernate:
         format_sql: true
     open-in-view: false
+  sql:
+    init:
+      schema-locations: classpath:schema.sql
 
 logging:
   level:

@@ -15,8 +15,10 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.ActiveProfiles;
 
 @DataJpaTest
+@ActiveProfiles("test")
 @Import({NotificationDeliveryStateService.class, NotificationDeliveryPersistenceAdapter.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class NotificationDeliveryStateServiceTest {

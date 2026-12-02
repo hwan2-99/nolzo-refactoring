@@ -18,8 +18,10 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.ActiveProfiles;
 
 @DataJpaTest(properties = "app.kafka.consumer.enabled=true")
+@ActiveProfiles("test")
 @Import(SeatAvailableEventConsumer.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class SeatAvailableEventConsumerTest {

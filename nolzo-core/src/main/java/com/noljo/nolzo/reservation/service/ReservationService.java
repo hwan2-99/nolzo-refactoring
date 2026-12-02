@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noljo.nolzo.event.entity.Event;
 import com.noljo.nolzo.event.application.port.out.EventPersistencePort;
 import com.noljo.nolzo.global.aop.idempotent.Idempotent;
+import com.noljo.nolzo.global.error.exception.DuplicateRequestException;
+import com.noljo.nolzo.global.idempotency.IdempotencyHashGenerator;
 import com.noljo.nolzo.member.entity.Member;
 import com.noljo.nolzo.member.application.port.out.MemberPersistencePort;
 import com.noljo.nolzo.notification.domain.event.SeatAvailableEvent;
@@ -36,6 +38,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -43,6 +46,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
@@ -63,6 +67,7 @@ public class ReservationService implements ReservationUseCase {
     private final ReservationQueuePort reservationQueuePort;
     private final SaveOutboxEventPort saveOutboxEventPort;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
 //    @Transactional
 //    @Idempotent(prefix = "reservation:succeed:", key = "#memberId")
@@ -78,40 +83,82 @@ public class ReservationService implements ReservationUseCase {
 //        return ReservationResponse.from(reservationPersistencePort.save(reservation));
 //    }
 
-    @Transactional
-    @Idempotent(prefix = "reservation:", key = "#idemKey")
+    @Idempotent(
+            prefix = "idempotency:reservation:",
+            key = "#memberId + ':' + #idemKey",
+            request = "#request.idempotencyFingerprint()"
+    )
     public ReservationResponse create(Long memberId, ReservationRequest request, String idemKey) {
+        String requestHash = IdempotencyHashGenerator.sha256(request.idempotencyFingerprint());
+        ReservationResponse existingResponse = findExistingResponse(memberId, idemKey, requestHash);
+        if (existingResponse != null) {
+            return existingResponse;
+        }
+
         reservationQueuePort.validateQueue(request.eventId(), memberId);
 
         try {
-            List<Long> seatIds = getSortedSeatIds(request.seats());
-            String holdOwner = memberId + ":" + idemKey;
-            holdSeatsOrThrow(seatIds, holdOwner);
-
-            Member member = memberPersistencePort.getOrThrow(memberId);
-            int totalPrice = request.calculateTotalPrice();
-            Reservation reservation = new Reservation(ReservationStatus.PENDING, totalPrice,
-                    createReservationNumber(), member, idemKey);
-
-            reservationPersistencePort.saveAndFlush(reservation);
-
-            seatUseCase.updateWithReservation(request.seats());
-            createTicket(request.seats(), reservation);
-
-            reservationQueuePort.markReserved(request.eventId(), memberId);
-
-            return ReservationResponse.from(reservation);
+            return Objects.requireNonNull(transactionTemplate.execute(status ->
+                    createReservation(memberId, request, idemKey, requestHash)
+            ));
 
         } catch (DataIntegrityViolationException e) {
-            Reservation existing = reservationPersistencePort.findByIdempotencyKey(idemKey)
-                    .orElseThrow(() -> e);
-
-            return ReservationResponse.from(existing);
+            ReservationResponse duplicatedResponse = findExistingResponse(memberId, idemKey, requestHash);
+            if (duplicatedResponse == null) {
+                throw e;
+            }
+            return duplicatedResponse;
 
         } catch (Exception e) {
             reservationQueuePort.leaveEntrance(request.eventId(), memberId);
             throw e;
         }
+    }
+
+    private ReservationResponse createReservation(
+            Long memberId,
+            ReservationRequest request,
+            String idemKey,
+            String requestHash
+    ) {
+        List<Long> seatIds = getSortedSeatIds(request.seats());
+        Member member = memberPersistencePort.getOrThrow(memberId);
+        int totalPrice = request.calculateTotalPrice();
+        Reservation reservation = new Reservation(
+                ReservationStatus.PENDING,
+                totalPrice,
+                createReservationNumber(),
+                member,
+                idemKey,
+                requestHash
+        );
+
+        reservationPersistencePort.saveAndFlush(reservation);
+
+        String holdOwner = memberId + ":" + idemKey;
+        holdSeatsOrThrow(seatIds, holdOwner);
+        seatUseCase.updateWithReservation(request.seats());
+        createTicket(request.seats(), reservation);
+        reservationQueuePort.markReserved(request.eventId(), memberId);
+        return ReservationResponse.from(reservation);
+    }
+
+    private ReservationResponse findExistingResponse(
+            Long memberId,
+            String idemKey,
+            String requestHash
+    ) {
+        return reservationPersistencePort.findByMemberIdAndIdempotencyKey(memberId, idemKey)
+                .map(existing -> {
+                    if (existing.getIdempotencyRequestHash() != null
+                            && !existing.getIdempotencyRequestHash().equals(requestHash)) {
+                        throw new DuplicateRequestException(
+                                "동일한 Idempotency-Key를 다른 예약 요청에 사용할 수 없습니다."
+                        );
+                    }
+                    return ReservationResponse.from(existing);
+                })
+                .orElse(null);
     }
 
     private List<Long> getSortedSeatIds(List<Seat> seats) {

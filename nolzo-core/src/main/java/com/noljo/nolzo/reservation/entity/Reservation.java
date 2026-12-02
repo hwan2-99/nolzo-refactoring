@@ -18,7 +18,10 @@ import lombok.NoArgsConstructor;
 @Table(
         name = "reservation",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_reservation_idempotency_key", columnNames = {"idempotency_key"})
+                @UniqueConstraint(
+                        name = "uk_reservation_member_idempotency_key",
+                        columnNames = {"member_id", "idempotency_key"}
+                )
         }
 )
 public class Reservation extends BaseEntity {
@@ -38,6 +41,9 @@ public class Reservation extends BaseEntity {
     @Column(name = "idempotency_key", updatable = false, length = 64)
     private String idempotencyKey;
 
+    @Column(name = "idempotency_request_hash", updatable = false, length = 64)
+    private String idempotencyRequestHash;
+
     @OneToMany(mappedBy = "reservation", cascade = CascadeType.REMOVE)
     private List<Ticket> tickets = new ArrayList<>();
 
@@ -47,17 +53,28 @@ public class Reservation extends BaseEntity {
 
     public Reservation(Long id, ReservationStatus status, int totalPrice, String reservationNumber,
                        String idempotencyKey, Member member) {
+        this(id, status, totalPrice, reservationNumber, idempotencyKey, null, member);
+    }
+
+    public Reservation(Long id, ReservationStatus status, int totalPrice, String reservationNumber,
+                       String idempotencyKey, String idempotencyRequestHash, Member member) {
         this.id = id;
         this.status = status;
         this.totalPrice = totalPrice;
         this.reservationNumber = reservationNumber;
         this.idempotencyKey = idempotencyKey;
+        this.idempotencyRequestHash = idempotencyRequestHash;
         this.member = member;
     }
 
     public Reservation(ReservationStatus status, int totalPrice, String reservationNumber,
                        Member member, String idempotencyKey) {
         this(null, status, totalPrice, reservationNumber, idempotencyKey, member);
+    }
+
+    public Reservation(ReservationStatus status, int totalPrice, String reservationNumber,
+                       Member member, String idempotencyKey, String idempotencyRequestHash) {
+        this(null, status, totalPrice, reservationNumber, idempotencyKey, idempotencyRequestHash, member);
     }
 
     public Reservation(ReservationStatus status, int totalPrice, String reservationNumber,

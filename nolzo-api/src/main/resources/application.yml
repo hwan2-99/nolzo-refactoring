@@ -58,6 +58,9 @@ spring:
   sql:
     init:
       mode: ${SQL_INIT_MODE:always}
+      schema-locations:
+        - classpath:schema.sql
+        - classpath:schema-mysql.sql
 
 # JWT 설정
 jwt:

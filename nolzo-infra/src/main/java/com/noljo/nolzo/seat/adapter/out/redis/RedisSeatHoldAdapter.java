@@ -16,7 +16,8 @@ public class RedisSeatHoldAdapter implements SeatHoldPort {
 
     private static final DefaultRedisScript<Long> HOLD_SCRIPT = new DefaultRedisScript<>("""
             for _, key in ipairs(KEYS) do
-                if redis.call('exists', key) == 1 then
+                local currentOwner = redis.call('get', key)
+                if currentOwner and currentOwner ~= ARGV[1] then
                     return 0
                 end
             end
